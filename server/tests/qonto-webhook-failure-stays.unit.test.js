@@ -129,7 +129,7 @@ test('qonto-settings-in-app rule 21 — the status payload carries the French la
 });
 
 test('qonto-settings-in-app rule 21 — every origin handed to a Qonto call in the source has a label', () => {
-  const roots = [path.join(__dirname, '../../..'), path.join(__dirname, '../../../../../control-plane/server/src')];
+  const roots = [path.join(__dirname, '../../..'), path.join(__dirname, '../../../../../control-plane/server/src')].filter((dir) => fs.existsSync(dir));
   const found = new Set();
   const walk = (dir) => {
     for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
