@@ -15,7 +15,7 @@ function cardOver(answer, initial = {}) {
   });
   let reads = 0;
   const client = { getOrganization: async () => { reads += 1; if (answer instanceof Error) throw answer; return answer; } };
-  const card = () => tapToPayCard(store, { withQontoImpl: async (_opts, fn) => fn(client, 'at') });
+  const card = () => tapToPayCard(store, { withQontoImpl: async (opts, fn) => { assert.equal(opts.recordSuccess, false); return fn(client, 'at'); } });
   return { card, store, reads: () => reads };
 }
 
@@ -85,7 +85,11 @@ test('the organization is forgotten by another connection and by a new authorisa
   assert.deepEqual(names(other), ['', '']);
 
   const authorised = cardOver({}, kept).store;
-  const controller = forgettingOrganization({ qontoCallback: async () => { authorised.storeQontoTokens({ accessToken: 'b', refreshToken: 'rb', expiresAt: '' }); } }, authorised);
+  const controller = forgettingOrganization({ qontoCallback: async () => {
+    assert.deepEqual(names(authorised), ['', '']);
+    authorised.storeOrganizationSlug('acme-1');
+    authorised.storeQontoTokens({ accessToken: 'b', refreshToken: 'rb', expiresAt: '' });
+  } }, authorised);
   await controller.qontoCallback({}, {});
   assert.deepEqual(names(authorised), ['', '']);
   assert.equal(authorised.qontoTokens().accessToken, 'b');

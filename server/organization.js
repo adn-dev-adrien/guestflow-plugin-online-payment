@@ -18,25 +18,28 @@ async function readOrganization(store, call, origin) {
 
 /**
  * What `online-payment` gives the SAS slot `sas.card`: `{ url, accountName }`, or `null` without a connection or a known organization.
- * The SAS read never waits on a plugin: an unknown slug or name is read in the background and serves the next opening.
+ * The SAS read never waits on a plugin: an unknown slug or name is read in the background and serves the next opening. That read's success
+ * says nothing of the failure the operator still has to see on the payments page (`recordSuccess: false`).
  */
 function tapToPayCard(store, { withQontoImpl = withQonto, env = process.env } = {}) {
   if (!store.qontoConnected()) return null;
   const slug = store.organizationSlug();
   const name = store.organizationName();
   if (!slug || !name) {
-    readOrganization(store, (origin, fn) => withQontoImpl({ settings: store, env, origin }, fn), 'card-app').catch(() => {});
+    readOrganization(store, (origin, fn) => withQontoImpl({ settings: store, env, origin, recordSuccess: false }, fn), 'card-app').catch(() => {});
   }
   if (!slug) return null;
   // The amount is a constant that only skips Qonto's help screen (Qonto ignores its value): never the amount due.
   return { url: `qonto://deeplinks?action=charge.payments&organization_slug=${encodeURIComponent(slug)}&amount=12.50`, accountName: name || slug };
 }
 
-// A new authorisation may name another organization, which a token refresh never does: the kept one is forgotten once it is over.
+// A new authorisation may name another organization, which a token refresh never does: the kept one is forgotten before, and again after
+// (a read made with the older token may have kept it meanwhile).
 function forgettingOrganization(controller, store) {
   return {
     ...controller,
     qontoCallback: async (req, res) => {
+      store.forgetOrganization();
       try { return await controller.qontoCallback(req, res); } finally { store.forgetOrganization(); }
     },
   };
