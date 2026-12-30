@@ -17,12 +17,14 @@ const SETTLED_UNPAID = new Set(['failed', 'canceled', 'cancelled', 'expired', 'd
 const hasPaymentInFlight = (payments) => (payments || [])
   .some((p) => { const status = String((p && p.status) || '').toLowerCase(); return status !== 'paid' && !SETTLED_UNPAID.has(status); });
 
-// Reads the connected organization from Qonto and keeps its web slug and name (the slug stands for a missing name).
+// Reads the connected organization from Qonto and keeps its web slug and name (the slug stands for an empty name; a core that does
+// not read the name yet stores none). An answer to a token replaced meanwhile may name another organization: it is not kept.
 async function readOrganization(store, call, origin) {
-  const { slug, name } = await call(origin, (client, accessToken) => client.getOrganization({ accessToken }));
-  if (slug) {
+  let usedToken;
+  const { slug, name } = await call(origin, (client, accessToken) => { usedToken = accessToken; return client.getOrganization({ accessToken }); });
+  if (slug && store.qontoTokens().accessToken === usedToken) {
     store.storeOrganizationSlug(slug);
-    store.storeOrganizationName(name || slug);
+    if (name !== undefined) store.storeOrganizationName(name || slug);
   }
   return slug;
 }
@@ -52,12 +54,13 @@ function createQontoProvider({ settings, env = process.env, withQontoImpl = with
     async onSiteCardApp() {
       const s = store();
       if (!s.organizationSlug() || !s.organizationName()) {
-        let timer;
-        await Promise.race([
-          readOrganization(s, call, 'card-app').catch(() => null),
-          new Promise((resolve) => { timer = setTimeout(resolve, ORGANIZATION_WAIT_MS); }),
-        ]);
-        clearTimeout(timer);
+        const reading = readOrganization(s, call, 'card-app').catch(() => null);
+        // A missing name alone is not waited for: the address is known.
+        if (!s.organizationSlug()) {
+          let timer;
+          await Promise.race([reading, new Promise((resolve) => { timer = setTimeout(resolve, ORGANIZATION_WAIT_MS); })]);
+          clearTimeout(timer);
+        }
       }
       const slug = s.organizationSlug();
       if (!slug) return null;

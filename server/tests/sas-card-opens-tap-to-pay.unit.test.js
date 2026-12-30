@@ -6,7 +6,7 @@ const { createQontoProvider } = require('../provider');
 const { createSettingsStore } = require('../settingsStore');
 
 function providerOver(answer, initial = {}) {
-  const values = new Map(Object.entries(initial));
+  const values = new Map(Object.entries({ qontoAccessTokenEncrypted: 'at', ...initial }));
   const store = createSettingsStore({
     settings: { get: (k) => values.get(k) || '', set: (k, v) => values.set(k, v), raw: (k) => values.get(k) || '' },
     core: () => ({}),
@@ -38,11 +38,33 @@ test('rule 8 — an organization that cannot be read, or without a slug, gives n
   assert.equal(await providerOver({ slug: null, name: 'ACME' }).provider.onSiteCardApp(), null);
 });
 
-test('a slug kept before the name existed still works: the name is read, the slug stands for it while unreadable', async () => {
+test('a slug kept before the name existed: the address at once, the name from the next opening', async () => {
   const initial = { qontoOrganizationSlug: 'acme-1' };
-  assert.deepEqual(await providerOver(new Error('down'), initial).provider.onSiteCardApp(), { url: url('acme-1'), accountName: 'acme-1' });
-  assert.equal((await providerOver({ slug: 'acme-1', name: 'ACME' }, initial).provider.onSiteCardApp()).accountName, 'ACME');
-  assert.equal((await providerOver({ slug: 'acme-1', name: '' }, initial).provider.onSiteCardApp()).accountName, 'acme-1');
+  const nextName = async (answer) => {
+    const { provider } = providerOver(answer, initial);
+    assert.deepEqual(await provider.onSiteCardApp(), { url: url('acme-1'), accountName: 'acme-1' });
+    await new Promise(setImmediate);
+    return (await provider.onSiteCardApp()).accountName;
+  };
+  assert.equal(await nextName({ slug: 'acme-1', name: 'ACME' }), 'ACME');
+  assert.equal(await nextName({ slug: 'acme-1', name: '' }), 'acme-1');
+  assert.equal(await nextName(new Error('down')), 'acme-1');
+});
+
+test('a core that does not read the name yet stores none', async () => {
+  const { provider, store } = providerOver({ slug: 'acme-1' });
+  assert.equal((await provider.onSiteCardApp()).accountName, 'acme-1');
+  assert.equal(store.organizationName(), '');
+});
+
+test('an answer arriving after a reconnection is not kept: it may name the previous organization', async () => {
+  let answer;
+  const { provider, store } = providerOver(new Promise((resolve) => { answer = resolve; }));
+  const opening = provider.onSiteCardApp();
+  store.storeQontoTokens({ accessToken: 'other', refreshToken: 'r', expiresAt: '' });
+  answer({ slug: 'previous', name: 'PREVIOUS' });
+  assert.equal(await opening, null);
+  assert.equal(store.organizationSlug(), '');
 });
 
 test('the name is forgotten with the slug', () => {
