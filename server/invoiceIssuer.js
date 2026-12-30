@@ -13,6 +13,7 @@
 
 const crypto = require('crypto');
 const sdk = require('../sdk');
+const { readOrganization } = require('./organization');
 
 const { withQonto } = sdk.coreModule('qonto').qontoService;
 
@@ -413,12 +414,11 @@ function createQontoInvoiceIssuer({
     let slug = store().organizationSlug();
     if (!slug) {
       try {
-        slug = (await call('invoicing', (client, accessToken) => client.getOrganization({ accessToken }))).slug;
+        slug = await readOrganization(store(), call, 'invoicing');
       } catch (err) {
         throw refusal('ISSUER_APP_URL', 'Qonto n’a pas pu être ouvert. Réessayez dans un instant.', err);
       }
       if (!slug) throw refusal('ISSUER_APP_URL', 'Qonto n’a pas pu être ouvert. Réessayez dans un instant.');
-      store().storeOrganizationSlug(slug);
     }
     return `${QONTO_APP_ORIGIN}/organizations/${encodeURIComponent(slug)}/receivable-invoices/${encodeURIComponent(invoiceId)}`;
   }
