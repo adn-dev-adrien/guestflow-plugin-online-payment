@@ -23,6 +23,8 @@ export default {
       // specs/mollie-rolling-reserve-and-incoming-payments.md rule 13 — a reserve past its window with no credit.
       { key: 'mollie-reserve-late', order: 21, Component: lazy(() => import('./MollieReserveAlert')) },
     ],
+    // specs/sas/sas-card-opens-tap-to-pay.md — under « CB » in the stay SAS, from `pluginData['online-payment'].card`.
+    'sas.card': [{ key: 'tap-to-pay', Component: lazy(() => import('./TapToPayBlock')) }],
     'settings.menu': [{
       path: '/parametres/paiements', label: 'Paiements en ligne', Icon: PaymentsIcon, before: '/settings/tva-exercice',
       keywords: ['Qonto', 'Lien de paiement', 'Carte bancaire', 'Paiement en ligne'],

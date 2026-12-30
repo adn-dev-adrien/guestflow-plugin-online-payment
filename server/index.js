@@ -12,6 +12,7 @@ const { DECLARED, reconciliationDeclared, mollieDeclared, createSettingsStore, b
 const { mountReconciliation } = require('./reconciliation');
 const { buildReceiptsConnector } = require('./reconciliation/connectorRoutes');
 const { createQontoProvider } = require('./provider');
+const { tapToPayCard, forgettingOrganization } = require('./organization');
 const { createQontoInvoiceIssuer } = require('./invoiceIssuer');
 const { createBankTransactionsModel } = require('./reconciliation/bankTransactionsModel');
 const { createWebhookController } = require('./webhookController');
@@ -43,6 +44,8 @@ function register(ctx) {
   bind(store);
   const provider = createQontoProvider({ settings: store });
   ctx.paymentProvider(provider);
+  // specs/sas/sas-card-opens-tap-to-pay.md rule 10 — what the slot `sas.card` draws under « CB ».
+  ctx.sasData(() => ({ card: tapToPayCard(store) }));
   // specs/resources/resource-booking-pricing-and-invoicing.md rule 14 — Qonto numbers and keeps the invoices a plugin asks for.
   // qonto-online-payouts rules 17-18 — the stored credits, built on first use (their table comes with the reconciliation migrations).
   let bankTransactions = null;
@@ -63,7 +66,7 @@ function register(ctx) {
   // already know.
   const router = express.Router();
   // Q6 — the consent asks the invoicing scopes too; a connection made before them is told to reconnect when it invoices.
-  mountQontoSettingsRoutes(router, createQontoSettingsController({ settings: store, scopes: [...DEFAULT_SCOPES, ...INVOICING_SCOPES] }));
+  mountQontoSettingsRoutes(router, forgettingOrganization(createQontoSettingsController({ settings: store, scopes: [...DEFAULT_SCOPES, ...INVOICING_SCOPES] }), store));
   ctx.mount('/api/payments', router);
 
   // Rule 12 — the URL registered at Qonto.

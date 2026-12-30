@@ -151,6 +151,8 @@ function createSettingsStore({ settings, core }) {
   const forgetOrganization = () => { put('qontoOrganizationSlug', ''); put('qontoOrganizationName', ''); };
 
   return {
+    forgetOrganization,
+
     storeQontoTokens({ accessToken, refreshToken, expiresAt }) {
       if (!refreshToken) forgetOrganization();
       put('qontoAccessTokenEncrypted', accessToken);

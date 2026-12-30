@@ -13,7 +13,7 @@
 
 const crypto = require('crypto');
 const sdk = require('../sdk');
-const { readOrganization } = require('./provider');
+const { readOrganization } = require('./organization');
 
 const { withQonto } = sdk.coreModule('qonto').qontoService;
 
