@@ -1,0 +1,1 @@
+- Le sas peut ouvrir Tap to Pay sur le compte Qonto connecté.

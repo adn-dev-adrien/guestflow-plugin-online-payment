@@ -17,14 +17,28 @@ const SETTLED_UNPAID = new Set(['failed', 'canceled', 'cancelled', 'expired', 'd
 const hasPaymentInFlight = (payments) => (payments || [])
   .some((p) => { const status = String((p && p.status) || '').toLowerCase(); return status !== 'paid' && !SETTLED_UNPAID.has(status); });
 
+// Reads the connected organization from Qonto and keeps its web slug and name (the slug stands for a missing name).
+async function readOrganization(store, call, origin) {
+  const { slug, name } = await call(origin, (client, accessToken) => client.getOrganization({ accessToken }));
+  if (slug) {
+    store.storeOrganizationSlug(slug);
+    store.storeOrganizationName(name || slug);
+  }
+  return slug;
+}
+
+// How long a SAS opening waits for Qonto the first time; the read goes on and is kept for the next one.
+const ORGANIZATION_WAIT_MS = 3000;
+
 /**
  * @param {object} [deps]
  * @param {object} [deps.settings] the settings store (defaults to the instance's, see settingsStore)
  * @param {object} [deps.env]
+ * @param {Function} [deps.withQontoImpl]
  */
-function createQontoProvider({ settings, env = process.env } = {}) {
+function createQontoProvider({ settings, env = process.env, withQontoImpl = withQonto } = {}) {
   const store = () => settings || require('./settingsStore').current();
-  const call = (origin, fn) => withQonto({ settings: store(), env, origin }, fn);
+  const call = (origin, fn) => withQontoImpl({ settings: store(), env, origin }, fn);
 
   return {
     id: 'qonto',
@@ -33,6 +47,24 @@ function createQontoProvider({ settings, env = process.env } = {}) {
     errorCode: 'QONTO_API_ERROR',
 
     isReady: () => store().qontoConnected(),
+
+    // specs/sas/sas-card-opens-tap-to-pay.md — the address opening Tap to Pay on the connected organization, or `null`.
+    async onSiteCardApp() {
+      const s = store();
+      if (!s.organizationSlug() || !s.organizationName()) {
+        let timer;
+        await Promise.race([
+          readOrganization(s, call, 'card-app').catch(() => null),
+          new Promise((resolve) => { timer = setTimeout(resolve, ORGANIZATION_WAIT_MS); }),
+        ]);
+        clearTimeout(timer);
+      }
+      const slug = s.organizationSlug();
+      if (!slug) return null;
+      // The amount is a constant that only skips Qonto's help screen (Qonto ignores its value): never the amount due.
+      const url = `qonto://deeplinks?action=charge.payments&organization_slug=${encodeURIComponent(slug)}&amount=12.50`;
+      return { url, accountName: s.organizationName() || slug };
+    },
 
     // The errors Qonto's own wording explains better than « Erreur de l'API » (paymentProviders contract).
     describeError(err) {
@@ -68,4 +100,4 @@ function createQontoProvider({ settings, env = process.env } = {}) {
   };
 }
 
-module.exports = { createQontoProvider, hasPaymentInFlight };
+module.exports = { createQontoProvider, hasPaymentInFlight, readOrganization };

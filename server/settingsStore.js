@@ -36,6 +36,7 @@ const KEYS = Object.freeze([
   'qontoWebhookSubscriptionId',
   'qontoWebhookCallbackUrl',
   'qontoOrganizationSlug',
+  'qontoOrganizationName',
 ]);
 
 const SECRET_KEYS = new Set([
@@ -146,9 +147,12 @@ function createSettingsStore({ settings, core }) {
     put(key, value == null ? '' : transform(value));
   };
 
+  // Both belong to one connected organization: they are forgotten together.
+  const forgetOrganization = () => { put('qontoOrganizationSlug', ''); put('qontoOrganizationName', ''); };
+
   return {
     storeQontoTokens({ accessToken, refreshToken, expiresAt }) {
-      if (!refreshToken) put('qontoOrganizationSlug', '');
+      if (!refreshToken) forgetOrganization();
       put('qontoAccessTokenEncrypted', accessToken);
       put('qontoRefreshTokenEncrypted', refreshToken);
       put('qontoTokenExpiresAt', expiresAt);
@@ -236,8 +240,17 @@ function createSettingsStore({ settings, core }) {
       put('qontoOrganizationSlug', slug);
     },
 
+    // specs/sas/sas-card-opens-tap-to-pay.md — the name shown next to « Ouvrir Tap to Pay », kept with the slug.
+    organizationName() {
+      return str('qontoOrganizationName');
+    },
+
+    storeOrganizationName(name) {
+      put('qontoOrganizationName', name);
+    },
+
     storeQontoConnection({ connectionId, status }) {
-      if (connectionId !== undefined && String(connectionId ?? '') !== str('qontoConnectionId')) put('qontoOrganizationSlug', '');
+      if (connectionId !== undefined && String(connectionId ?? '') !== str('qontoConnectionId')) forgetOrganization();
       putIfDefined('qontoConnectionId', connectionId, (v) => String(v));
       putIfDefined('qontoConnectionStatus', status, (v) => String(v));
     },
