@@ -11,7 +11,7 @@
  *   attachmentView({ invoiceId, paymentLinkId, paidOn, route }) → { state, creditLabel, parts, error, attempts } — a `release` part carries `reservePercentLabel` (« 20 % »)
  *   joinPending()                                  the hourly pass: every paid link whose invoice exists
  *   attachToLedger({ invoiceId, reservationId, ledgerKeys })   (specs/accounting/stay-invoices.md rule 11) joins the PDF of a stay invoice to the credits reconciled to those rows of the stay
- *   ledgerAttachmentView({ invoiceId, paidOn })    what the invoice block says of a transfer: `transfer: true`, never « failed » (a transfer may be reconciled weeks later)
+ *   ledgerAttachmentView({ invoiceId, paidOn })    what the invoice block says of a transfer or a cheque: `transfer: true`, never « failed » (a transfer may be reconciled weeks later)
  */
 
 const { isMollieCredit, settlementReferenceOf, normalizeReference } = require('./mollieSettlements');
@@ -92,11 +92,14 @@ function createSaleInvoiceAttachments({ db, issuer, invoiceOf, now = () => new D
   const qontoCarried = (link) => Boolean(link) && isQontoAcquired(link) && !mollieCarried(link.id);
 
   // Rule 11 — the credit a reconciliation line ties to the receipt of a link Qonto acquired: one part, `immediate`.
+  // A link paid on a quote keeps the quote's id, its line names the stay the quote became; an installment's link names the installment by id, its line by number.
+  const installmentNumberOf = (id) => (db.prepare('SELECT number FROM read_reservation_installments WHERE id = ?').get(Number(id)) || {}).number ?? null;
   function qontoCreditsOf(link) {
-    const ledgerKey = linkLedgerKey(link);
+    const ledgerKey = linkLedgerKey(link, installmentNumberOf);
     if (!ledgerKey || !hasTable(db, 'bank_reconciliation_lines') || !hasTable(db, 'bank_transactions')) return [];
     return db.prepare(`SELECT t.id, t.settledAt FROM bank_reconciliation_lines l JOIN bank_transactions t ON t.id = l.transactionId
-      WHERE l.reservationId = ? AND l.ledgerKey = ? ORDER BY t.settledAt, t.id`).all(Number(link.reservationId || 0), ledgerKey)
+      WHERE l.reservationId IN (?, (SELECT convertedReservationId FROM read_reservations WHERE id = ?)) AND l.ledgerKey = ? ORDER BY t.settledAt, t.id`)
+      .all(Number(link.reservationId || 0), Number(link.reservationId || 0), ledgerKey)
       .map((tx) => ({ part: 'immediate', transactionId: String(tx.id), settledOn: day(tx.settledAt) }));
   }
 
@@ -147,9 +150,18 @@ function createSaleInvoiceAttachments({ db, issuer, invoiceOf, now = () => new D
     return { attached };
   }
 
-  // Stay-invoices rule 11 — the credits a reconciliation line ties to rows of a stay (a transfer, or what the operator matched by hand).
+  // A settlement is reconciled under its own key (`settlement-6`, `settlement-6-cheque`): the keys of those that paid one of these rows.
+  const PART_KEYS = { installment: (part) => `installment-${installmentNumberOf(part.key)}`, note: (part) => `note-${part.key}` };
+  function settlementKeysOf(reservationId, keys) {
+    return db.prepare('SELECT id, parts FROM read_payment_settlements WHERE reservationId = ?').all(Number(reservationId))
+      .filter((s) => JSON.parse(s.parts || '[]').some((part) => keys.includes(PART_KEYS[part.kind] ? PART_KEYS[part.kind](part) : part.kind)))
+      .flatMap((s) => [`settlement-${s.id}`, `settlement-${s.id}-cheque`]);
+  }
+
+  // Stay-invoices rule 11 — the credits a reconciliation line ties to rows of a stay (a transfer, a cheque, or what the operator matched by hand).
   function ledgerCreditsOf({ reservationId, ledgerKeys }) {
-    const keys = [].concat(ledgerKeys || []).map(String);
+    const rowKeys = [].concat(ledgerKeys || []).map(String);
+    const keys = [...rowKeys, ...settlementKeysOf(reservationId, rowKeys)];
     if (keys.length === 0 || !hasTable(db, 'bank_reconciliation_lines') || !hasTable(db, 'bank_transactions')) return [];
     return db.prepare(`SELECT DISTINCT t.id, t.settledAt FROM bank_reconciliation_lines l JOIN bank_transactions t ON t.id = l.transactionId
       WHERE l.reservationId = ? AND l.ledgerKey IN (${keys.map(() => '?').join(',')}) ORDER BY t.settledAt, t.id`).all(Number(reservationId), ...keys)

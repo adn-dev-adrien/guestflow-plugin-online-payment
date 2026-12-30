@@ -1,0 +1,2 @@
+- La facture d'un paiement par lien fait depuis un devis est jointe à son virement dans Qonto, comme celle d'une échéance payée par lien.
+- La facture d'un paiement réparti ou par chèque est jointe à chaque crédit rapproché.
