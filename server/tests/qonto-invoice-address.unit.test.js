@@ -25,7 +25,7 @@ function issuerOver(answer, { settings = settingsOf() } = {}) {
   };
   const client = buildQontoClient({ sandbox: false, clientId: 'cid', clientSecret: 'sec', fetchImpl, retry: { maxAttempts: 1 } });
   const issuer = createQontoInvoiceIssuer({
-    store: () => store, iban: () => 'FR7600000000000000000000000', withQontoImpl: (_opts, fn) => fn(client, 'at'),
+    store: () => store, iban: () => 'FR7600000000000000000000000', withQontoImpl: (_opts, fn) => fn(client, store.qontoTokens().accessToken),
   });
   return { issuer, store, calls };
 }
