@@ -18,7 +18,7 @@
   ],
   "requires": [],
   "guestflow": ">=3.18.0",
-  "sdk": "^2.99.0",
+  "sdk": "^2.100.0",
   "changelog": {
     "1.18.0": [
       "L’outil Qonto du cabinet lit le journal des ventes du mois : chaque écriture du CSV comptable en lignes équilibrées au centime, avec une référence de pièce stable, les identifiants des paiements Mollie ou lien Qonto qui l’ont réglée et la clé de ligne des crédits sans identifiant.",
@@ -380,7 +380,7 @@
     ],
     "1.25.0": [
       "La commission d’assurance annulation part avec les ventes du mois vers l’outil Qonto.",
-      "Demande le SDK 2.99.0 de GuestFlow."
+      "Demande le SDK 2.100.0 de GuestFlow."
     ]
   }
 }
