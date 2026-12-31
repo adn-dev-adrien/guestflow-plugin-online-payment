@@ -170,9 +170,11 @@ function createSaleInvoiceAttachments({ db, issuer, invoiceOf, now = () => new D
 
   async function attachToLedger({ invoiceId, reservationId, ledgerKeys }) {
     let attached = 0;
+    // A payment in several credits is looked at every hour: once one is joined, a credit given up (`failed`) is not tried for ever.
+    const joinedOnce = rowsOf(invoiceId).some((row) => row.state === STATES.attached);
     for (const credit of ledgerCreditsOf({ reservationId, ledgerKeys })) {
       const before = adopt(invoiceId, credit.transactionId);
-      if (before && before.state === STATES.attached) continue;
+      if (before && (before.state === STATES.attached || (joinedOnce && before.state === STATES.failed))) continue;
       // eslint-disable-next-line no-await-in-loop
       const row = await attachOne({ invoiceId, ...credit });
       if (row.state === STATES.attached) attached += 1;

@@ -69,3 +69,18 @@ test('stay-invoices rule 11 — a cheque and a second transfer, reconciled under
   assert.deepEqual(await joined(['installment-2']), ['t-plan']);
   assert.deepEqual(await joined(['note-n7']), ['t-note']);
 });
+
+test('stay-invoices rule 11 — the second credit of a payment, reconciled after the first was joined, is joined too; one given up is not tried for ever', async () => {
+  const stay = addReservation({});
+  const id = settle(stay, [{ kind: 'balance', key: 'balance', amountCents: 50000 }]);
+  const join = () => attachments.attachToLedger({ invoiceId: 'inv-9', reservationId: stay, ledgerKeys: ['balance'] });
+  reconcile('t-first', stay, `settlement-${id}`);
+  await join();
+  reconcile('t-later', stay, `settlement-${id}-cheque`);
+  await join();
+  await join();
+  assert.deepEqual(uploads, ['t-first', 't-later']);
+  db.prepare("UPDATE sale_invoice_attachments SET state = 'failed' WHERE transactionId = 't-later'").run();
+  await join();
+  assert.equal(uploads.length, 2);
+});
