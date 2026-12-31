@@ -225,6 +225,11 @@ function receiptsOfReservation(row, { buildLedger, parseGroup, links, installmen
       reservation: brief,
     });
   });
+  // The complement's link is typed `complement` whichever row the ledger draws it on (arrival, or deferred to the check-out).
+  const linkTypeOf = (key) => (key === 'checkoutComplement' ? 'complement' : key);
+  // Rule 31a — the ledger row shows one link at most (the newest): any paid one that covers the row means the money was not taken on site.
+  const paidByLink = (key) => links.some((l) => l.status === 'paid' && !l.basketJson
+    && (String(l.type) === linkTypeOf(key) || (String(l.type) === 'full' && ['deposit', 'balance'].includes(key))));
   ledger.rows.forEach((r) => {
     const meta = DIRECT_ROWS[r.key];
     if (!meta || (isPlatform && !(onSite.includes(r.key) && isPaid(r)))) return;
@@ -233,10 +238,12 @@ function receiptsOfReservation(row, { buildLedger, parseGroup, links, installmen
     if (splitKinds.has(r.key === 'checkoutComplement' ? 'complement' : r.key) && isPaid(r)) return;
     const paid = isPaid(r);
     if (!(Number(r.amount) > 0)) return;
-    if (r.key === 'complement' && paid && noteLinkDays.has(day(row.complementPaidDate))) return;
+    // The note link carried the arrival complement, on its own row or merged in the check-out one: only the end-of-stay part is left there.
+    const carried = paid && linkTypeOf(r.key) === 'complement' && noteLinkDays.has(day(row.complementPaidDate));
+    const amountCents = cents(r.amount) - (carried ? cents(row.complementAmount) : 0);
+    if (carried && (r.key === 'complement' || amountCents <= 0)) return;
     const link = r.detail && r.detail.link && r.detail.link.status === 'paid' ? r.detail.link : null;
-    // The complement's link is typed `complement` whichever row the ledger draws it on (arrival, or deferred to the check-out).
-    const linkType = r.key === 'checkoutComplement' ? 'complement' : r.key;
+    const linkType = linkTypeOf(r.key);
     const paidLink = link ? links.find((l) => l.status === 'paid' && ['deposit', 'balance', 'full', 'complement'].includes(String(l.type))
       && ((linkType === 'balance' && ['balance', 'full'].includes(String(l.type))) || String(l.type) === linkType)) : null;
     const due = meta.dueDate ? day(row[meta.dueDate]) : null;
@@ -248,12 +255,13 @@ function receiptsOfReservation(row, { buildLedger, parseGroup, links, installmen
     out.push({
       reservationId: row.id, ledgerKey: r.key, label: r.label,
       channel: paidLink ? 'link' : 'direct', platform,
-      expectedCents: cents(r.amount), grossCents: cents(r.amount), payoutRecorded: true,
+      expectedCents: amountCents, grossCents: amountCents, payoutRecorded: true,
       expectedDate: paid ? day(row[meta.paidDate]) : due,
       dueDate: due, paid, paidDate: paid ? day(row[meta.paidDate]) : null,
       linkPaidAt: paidLink ? day(paidLink.paidAt) : null,
       ...(paidLink ? qontoLinkFields(paidLink) : {}),
-      ...(paid && !link ? { cardCents: cents(r.amount) } : {}),
+      // An acompte or a solde marked by hand keeps no method: it may be a transfer, so never certain (rule 31a).
+      ...(paid && !carried && !paidByLink(r.key) ? { cardCents: amountCents, cardAssumed: ['deposit', 'balance'].includes(r.key) } : {}),
       reservation: brief,
     });
   });

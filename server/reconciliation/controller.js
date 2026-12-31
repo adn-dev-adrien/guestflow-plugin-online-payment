@@ -31,16 +31,15 @@ const quoteTransfers = sdk.coreModule('quoteTransferMatching');
 // A card batch is named after the day of its payments, credited that day or a few days later.
 const BATCH_LOOKBACK_DAYS = 7;
 /**
- * Rule 31a — the card money of a sale a batch may still carry: not a payment link's (credited online), nor a payment a credit already counts.
+ * Rule 31a — the card money of a sale a batch may still carry: not a payment a credit already counts (a payment link's is already out, `onSiteSale`).
  * shortcut: a plugin sale listed without its payments (`cardPayments`) records nothing, so it stays a candidate for the 4 days; a
  * proposal counting a sale is never confirmed alone.
  */
 function onSiteOnly(sale, recorded) {
-  const links = new Set((sale.salePayments || []).filter((p) => p.linkId).map((p) => p.id));
-  const payments = (sale.cardPayments || []).filter((p) => !links.has(p.id));
+  const payments = sale.cardPayments || [];
   const open = payments.filter((p) => !recorded.has(Number(p.id)));
   const counted = payments.filter((p) => recorded.has(Number(p.id))).reduce((sum, p) => sum + p.cents, 0);
-  return { ...sale, cardCents: (Number(sale.cardCents) || 0) - (Number(sale.linkCardCents) || 0) - counted, cardPayments: open };
+  return { ...sale, cardCents: (Number(sale.cardCents) || 0) - counted, cardPayments: open };
 }
 
 const shiftDay = (iso, days) => new Date(Date.parse(`${iso}T12:00:00Z`) + days * 86400000).toISOString().slice(0, 10);

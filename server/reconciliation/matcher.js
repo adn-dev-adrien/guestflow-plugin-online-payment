@@ -420,17 +420,20 @@ function cardBatchProposals(tx, date, receipts, standalone = []) {
   const from = addDays(date, -CARD_BATCH_LOOKBACK_DAYS);
   const inWindow = (d) => d >= from && d <= date;
   const items = [
-    ...receipts.filter((r) => r.cardCents > 0 && r.paid && inWindow(r.paidDate) && r.openCents > 0 && !r.alreadyCovered)
+    ...receipts.filter((r) => r.cardCents > 0 && r.paid && inWindow(r.paidDate) && r.openCents > 0 && !r.alreadyCovered
+      // A payment split with a transfer and already partly credited: what is left may be the transfer's.
+      && !(r.cardCents < r.expectedCents && r.openCents < r.expectedCents))
       .map((r) => ({ receipt: r, cents: Math.min(r.openCents, r.cardCents), date: r.paidDate })),
     ...standalone.filter((s) => s.cardCents > 0 && inWindow(s.date)).map((s) => ({ sale: s, cents: s.cardCents, date: s.date })),
   ].sort((a, b) => b.date.localeCompare(a.date));
   const { first, only } = subsetsOf(items.map((i) => i.cents), tx.remainingCents);
   let chosen = first && first.map((i) => items[i]);
   if (!chosen) {
-    // No exact combination: everything of the window when it fits under the credit (the rest is not GuestFlow's).
-    const total = items.reduce((sum, i) => sum + i.cents, 0);
-    if (total > tx.remainingCents || !items.some((i) => i.receipt)) return [];
-    chosen = items;
+    // No exact combination: everything taken before the batch day when it fits under the credit (the rest is not GuestFlow's).
+    // The batch day's own payments are the next batch's: claiming them here would keep it from confirming itself.
+    chosen = items.filter((i) => i.date < date);
+    const total = chosen.reduce((sum, i) => sum + i.cents, 0);
+    if (total > tx.remainingCents || !chosen.some((i) => i.receipt)) return [];
   }
   const stays = chosen.filter((i) => i.receipt);
   const outside = chosen.filter((i) => i.sale).map((i) => i.sale);
@@ -444,8 +447,8 @@ function cardBatchProposals(tx, date, receipts, standalone = []) {
   const reason = `Paiements par carte sur place du ${when}${outside.length === 0 ? ''
     : `, dont ${outside.length} vente${outside.length > 1 ? 's' : ''} hors séjour (${euros(outsideCents)})`}`;
   const extra = outside.length === 0 ? {} : { standalone: { count: outside.length, cents: outsideCents, ...(payments.length ? { payments } : {}) } };
-  // Rule 31d — certain only when nothing else makes the credit, and every payment is a stay's, taken before the batch day.
-  const confidence = only && outside.length === 0 && stays.every((i) => i.date < date) ? 'sur' : 'probable';
+  // Rule 31d — certain only when nothing else makes the credit, and every payment is a stay's, known by card, taken before the batch day.
+  const confidence = only && outside.length === 0 && stays.every((i) => i.date < date && !i.receipt.cardAssumed) ? 'sur' : 'probable';
   return [proposal(tx, stays.map((i) => ({ receipt: i.receipt, allocCents: i.cents })), confidence, 'card-batch', reason, extra)];
 }
 

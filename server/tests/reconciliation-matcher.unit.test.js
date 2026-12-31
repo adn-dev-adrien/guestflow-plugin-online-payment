@@ -69,8 +69,8 @@ test('rule 30 — the Stripe weekly batch is a combination net of the card fee, 
   assert.equal(single.proposal.confidence, 'sur', 'one recorded payout, exact');
 });
 
-test('rule 31 — the on-site card batch is proposed against the stays paid by card that day', () => {
-  const paid = (id, cents) => receipt({ reservationId: id, expectedCents: cents, openCents: cents, cardCents: cents, paid: true, paidDate: '2026-10-12', reservation: reservation({ id }) });
+test('rule 31 — the on-site card batch is proposed against the stays paid by card the day before', () => {
+  const paid = (id, cents) => receipt({ reservationId: id, expectedCents: cents, openCents: cents, cardCents: cents, paid: true, paidDate: '2026-10-11', reservation: reservation({ id }) });
   const credit = tx({ amountCents: 20000, remainingCents: 20000, counterpartyName: 'Paiements facturés', reference: 'Paiements-En-Personne-12-10-2026' });
   const out = run([credit], [paid(1, 10000), paid(2, 3000), paid(3, 4000)]).t1;
   assert.equal(out.proposal.confidence, 'probable');
