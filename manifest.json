@@ -1,7 +1,7 @@
 {
   "id": "online-payment",
   "name": "Paiement en ligne (Qonto)",
-  "version": "1.26.1",
+  "version": "1.26.2",
   "description": "Liens de paiement envoyés aux voyageurs, et rapprochement des virements du compte Qonto avec les fiches, retenue Mollie comprise.",
   "icon": "payments",
   "group": "payment-insurance",
@@ -393,6 +393,11 @@
     "1.26.1": [
       "La facture d'un paiement par lien fait depuis un devis est jointe à son virement dans Qonto, comme celle d'une échéance payée par lien.",
       "La facture d'un paiement réparti ou par chèque est jointe à chaque crédit rapproché.",
+      "Demande le SDK 2.102.0 de GuestFlow."
+    ],
+    "1.26.2": [
+      "Le versement « Paiements en personne » retrouve les paiements par carte des 4 jours qui le précèdent, compléments sur place d'un séjour de plateforme compris, et se rapproche seul quand une seule combinaison de séjours fait le montant.",
+      "La facture d'un paiement par carte sur place est jointe au versement du lendemain ou des jours suivants.",
       "Demande le SDK 2.102.0 de GuestFlow."
     ]
   }
