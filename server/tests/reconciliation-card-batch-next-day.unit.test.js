@@ -11,6 +11,7 @@ require('../../sdk/registry').configure({ isActive: () => true, allows: () => tr
 
 const BATCH_DAY = dayAt(-11);
 const EVE = dayAt(-12);
+const Y = new Date().getFullYear() - 1;
 
 test.beforeEach(() => {
   reset();
@@ -117,7 +118,7 @@ test('rule 31b — a platform complement not received, or received in cash, is n
 
 const stayReceipt = (over) => ({
   reservationId: 1, ledgerKey: 'complement', label: 'Complément', channel: 'direct', expectedCents: 5000, openCents: 5000,
-  paid: true, paidDate: '2030-12-31', cardCents: 5000, reservation: { id: 1 }, ...over,
+  paid: true, paidDate: `${Y}-12-31`, cardCents: 5000, reservation: { id: 1 }, ...over,
 });
 const propose = (receipts, date) => {
   const [y, m, d] = date.split('-');
@@ -126,13 +127,13 @@ const propose = (receipts, date) => {
 };
 
 test('rules 31c, 31f — paid on the 31st, credited on the 1st: certain, then « Rapproché » with no date to fix', () => {
-  assert.equal(propose([stayReceipt()], '2031-01-01').confidence, 'sur');
-  assert.equal(propose([stayReceipt({ paidDate: '2031-01-01' })], '2031-01-01').confidence, 'probable', 'taken on the batch day itself');
-  const at = (settledAt, over) => stateOfReceipt({ receipt: stayReceipt(over), lines: [{ amountCents: 5000, settledAt }], today: '2031-01-10' });
-  const state = at('2031-01-01T06:00:00.000Z');
+  assert.equal(propose([stayReceipt()], `${Y + 1}-01-01`).confidence, 'sur');
+  assert.equal(propose([stayReceipt({ paidDate: `${Y + 1}-01-01` })], `${Y + 1}-01-01`).confidence, 'probable', 'taken on the batch day itself');
+  const at = (settledAt, over) => stateOfReceipt({ receipt: stayReceipt(over), lines: [{ amountCents: 5000, settledAt }], today: `${Y + 1}-01-10` });
+  const state = at(`${Y + 1}-01-01T06:00:00.000Z`);
   assert.equal(state.key || state.state, 'reconciled');
   assert.match(bankStateOf({ ...state, bank: [] }).label, /^Rapproché/);
-  const late = at('2031-01-05T06:00:00.000Z');
+  const late = at(`${Y + 1}-01-05T06:00:00.000Z`);
   assert.equal(late.key || late.state, 'date_gap');
 });
 
@@ -144,7 +145,7 @@ test('rule 31e — the invoice joins the batch of the day after the payment, nev
       listBankAccounts: async () => [{ id: 'ba', main: true }], listTransactions: async () => ({ transactions, nextPage: null }),
     }, 'at'),
   });
-  const found = await issuerOf([of('Paiements-En-Personne-02-01-2031'), of('Paiements-En-Personne-31-12-2030'), of('Paiements-En-Personne-01-01-2031')]).findCardBatch('2030-12-31');
-  assert.equal(found.transactionId, 'Paiements-En-Personne-01-01-2031');
-  assert.equal(await issuerOf([of('Paiements-En-Personne-31-12-2030'), of('Paiements-En-Personne-05-01-2031')]).findCardBatch('2030-12-31'), null);
+  const found = await issuerOf([of(`Paiements-En-Personne-02-01-${Y + 1}`), of(`Paiements-En-Personne-31-12-${Y}`), of(`Paiements-En-Personne-01-01-${Y + 1}`)]).findCardBatch(`${Y}-12-31`);
+  assert.equal(found.transactionId, `Paiements-En-Personne-01-01-${Y + 1}`);
+  assert.equal(await issuerOf([of(`Paiements-En-Personne-31-12-${Y}`), of(`Paiements-En-Personne-05-01-${Y + 1}`)]).findCardBatch(`${Y}-12-31`), null);
 });

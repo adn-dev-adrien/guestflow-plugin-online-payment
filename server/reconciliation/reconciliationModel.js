@@ -84,7 +84,6 @@ function createReconciliationModel(db) {
     },
     /** The sale payments a credit already counts (rule 31): never a candidate of another one. */
     recordedSalePaymentIds() {
-      if (!db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'bank_reconciliation_sale_payments'").get()) return new Set();
       return new Set(db.prepare('SELECT salePaymentId AS id FROM bank_reconciliation_sale_payments').all().map((r) => Number(r.id)));
     },
     removeSalePayments(transactionId) {
