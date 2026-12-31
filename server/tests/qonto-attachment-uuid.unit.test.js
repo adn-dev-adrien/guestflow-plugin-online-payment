@@ -150,7 +150,8 @@ test('rule 17 — findCardBatch hands back the UUID, so the desk-sale batch is u
     ['/v2/bank_accounts', 200, { bank_accounts: [{ id: 'ba', main: true }] }],
     ['/v2/transactions?', 200, { transactions: [qontoTx({ reference: `Paiements-En-Personne-${d}-${m}-${y}` })], meta: {} }],
   ]);
-  const found = await issuerOn(clientOf(fetchImpl)).findCardBatch(day);
+  const eve = new Date(Date.parse(`${day}T00:00:00Z`) - 86400000).toISOString().slice(0, 10);
+  const found = await issuerOn(clientOf(fetchImpl)).findCardBatch(eve);
   assert.deepEqual(found, { transactionId: UUID, settledAt });
 });
 

@@ -6,6 +6,8 @@
 
 // specs/accounting/qonto-online-payouts.md rule 5 — a Qonto « Paiements en ligne » credit arrives the next morning: late 5 days after the expected date.
 const QONTO_LATE_AFTER_DAYS = 5;
+// Rule 31f — an on-site card payment is credited within this many days, across a month end too.
+const CARD_CREDIT_DAYS = 4;
 const GAP_STATES = Object.freeze(['amount_gap', 'received_not_recorded', 'recorded_not_received', 'late', 'date_gap']);
 const MS_DAY = 24 * 60 * 60 * 1000;
 
@@ -62,7 +64,8 @@ function stateOfReceipt({ receipt, lines, hasProposal, today, netOf = (c) => c }
     if (!receipt.paid && got < expected - tolerance) key = 'partial';
     else if (isMollie ? (got > expected || got < expected - (receipt.feeCents || 0)) : Math.abs(got - expected) > tolerance) key = 'amount_gap';
     else if (!receipt.paid) key = 'received_not_recorded';
-    else if (!isMollie && receipt.acquirer !== 'qonto' && !receipt.viaRow && !receipt.cheque && lastSettled && day(receipt.paidDate) && lastSettled.slice(0, 7) !== day(receipt.paidDate).slice(0, 7)) key = 'date_gap';
+    else if (!isMollie && receipt.acquirer !== 'qonto' && !receipt.viaRow && !receipt.cheque && lastSettled && day(receipt.paidDate)
+      && !(receipt.cardCents > 0 && daysUntil(receipt.paidDate, lastSettled) >= 0 && daysUntil(receipt.paidDate, lastSettled) <= CARD_CREDIT_DAYS) && lastSettled.slice(0, 7) !== day(receipt.paidDate).slice(0, 7)) key = 'date_gap';
     else key = 'reconciled';
   } else if (hasProposal) key = 'proposed';
   else if (isMollie) {

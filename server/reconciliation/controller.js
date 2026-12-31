@@ -30,6 +30,18 @@ const standaloneSales = sdk.coreModule('standaloneSales');
 const quoteTransfers = sdk.coreModule('quoteTransferMatching');
 // A card batch is named after the day of its payments, credited that day or a few days later.
 const BATCH_LOOKBACK_DAYS = 7;
+/**
+ * Rule 31a — the card money of a sale a batch may still carry: not a payment a credit already counts (a payment link's is already out, `onSiteSale`).
+ * shortcut: a plugin sale listed without its payments (`cardPayments`) records nothing, so it stays a candidate for the 4 days; a
+ * proposal counting a sale is never confirmed alone.
+ */
+function onSiteOnly(sale, recorded) {
+  const payments = sale.cardPayments || [];
+  const open = payments.filter((p) => !recorded.has(Number(p.id)));
+  const counted = payments.filter((p) => recorded.has(Number(p.id))).reduce((sum, p) => sum + p.cents, 0);
+  return { ...sale, cardCents: (Number(sale.cardCents) || 0) - counted, cardPayments: open };
+}
+
 const shiftDay = (iso, days) => new Date(Date.parse(`${iso}T12:00:00Z`) + days * 86400000).toISOString().slice(0, 10);
 
 const MIN_READ_GAP_MS = 60 * 1000;
@@ -305,10 +317,11 @@ function createReconciliationController({ db, settings, transactions, model, wri
     const days = matchable.map((t) => String(t.settledAt).slice(0, 10)).sort();
     // A sale that went through Mollie (rule 1) is in a Mollie credit, never in the day's card batch.
     // Rule 33 — the same source per sale as the receipts: each invoice number on one day of its document.
+    const recorded = model.recordedSalePaymentIds();
     const throughMollie = (source) => Boolean(sourceSplit && sourceSplit(source.sourceType, source.sourceKey));
     const standalone = days.length
       ? sourcesOfSales(standaloneSales.list({ from: shiftDay(days[0], -BATCH_LOOKBACK_DAYS), to: days[days.length - 1] }), today)
-        .filter((source) => !throughMollie(source)).map((source) => source.sale) : [];
+        .filter((source) => !throughMollie(source)).map((source) => onSiteOnly(source.sale, recorded)) : [];
     const { byTransaction } = buildProposals({ transactions: matchable, receipts: openReceipts, discarded, settings: cfg, standalone });
 
     const proposalsByReceipt = new Map();

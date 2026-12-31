@@ -139,20 +139,24 @@ function smallestSubset(items, target, tolerance, maxSize = MAX_SUBSET) {
   return best;
 }
 
-/** Whether exactly ONE combination of `amounts` (all > 0), of any size, makes `target`; a search too long to finish answers false. */
-function hasOnlyOneSubset(amounts, target) {
+/**
+ * The combinations of `amounts` (all > 0), of any size, that make `target`: the first one in the order given (indexes), and whether
+ * it is the only one. A search too long to finish is never `only`.
+ */
+function subsetsOf(amounts, target) {
   let nodes = 0;
   let count = 0;
-  const walk = (start, sum) => {
+  let first = null;
+  const walk = (start, sum, chosen) => {
     for (let i = start; i < amounts.length && count < 2 && nodes <= MAX_NODES; i += 1) {
       nodes += 1;
       const next = sum + amounts[i];
-      if (next === target) count += 1;
-      else if (next < target) walk(i + 1, next);
+      if (next === target) { count += 1; first = first || [...chosen, i]; }
+      else if (next < target) walk(i + 1, next, [...chosen, i]);
     }
   };
-  walk(0, 0);
-  return count === 1 && nodes <= MAX_NODES;
+  walk(0, 0, []);
+  return { first, only: count === 1 && nodes <= MAX_NODES };
 }
 
 const proposal = (tx, items, confidence, source, reason, extra = {}) => ({
@@ -403,32 +407,49 @@ function amountProposals(tx, open) {
     withFees.length === 1 ? 'sur' : 'probable', `Versement Mollie · frais Mollie estimés : ${euros(gap)}`, { feeCents: gap })];
 }
 
+const CARD_BATCH_LOOKBACK_DAYS = 4;
+const shortDay = (iso) => `${iso.slice(8, 10)}/${iso.slice(5, 7)}`;
+
 /**
- * Rule 31 — the day's on-site card payments, one batch. specs/resources/resource-booking-pricing-and-invoicing.md rule 20: the
- * card sales made outside any stay that day sit in the same credit; they are counted first, so the fiches are matched
- * against what they leave, and the reason says so. They carry no fiche: confirming the batch records which payments it covered (`bank_reconciliation_sale_payments`, rule 30 of outside-booking-fiche-page), nothing else.
- * A credit those sales account for whole is a « probable » proposal with no allocation (the day had no stay card payment, or the stay part is already confirmed).
+ * Rules 31, 31a, 31c — a daily card batch: the reference's day is the credit's, so it carries the on-site card payments of that day and of
+ * the 4 before. Stays and sales made outside any stay (specs/resources/resource-booking-pricing-and-invoicing.md rule 20) are searched
+ * together, to the cent. The sales carry no fiche: confirming the batch records which payments it covered (`bank_reconciliation_sale_payments`,
+ * rule 30 of outside-booking-fiche-page), nothing else. A credit sales account for whole is a « probable » proposal with no allocation.
  */
 function cardBatchProposals(tx, date, receipts, standalone = []) {
-  const outside = standalone.filter((s) => s.date === date && s.cardCents > 0);
+  const from = addDays(date, -CARD_BATCH_LOOKBACK_DAYS);
+  const inWindow = (d) => d >= from && d <= date;
+  const items = [
+    ...receipts.filter((r) => r.cardCents > 0 && r.paid && inWindow(r.paidDate) && r.openCents > 0 && !r.alreadyCovered
+      // A payment split with a transfer and already partly credited: what is left may be the transfer's.
+      && !(r.cardCents < r.expectedCents && r.openCents < r.expectedCents))
+      .map((r) => ({ receipt: r, cents: Math.min(r.openCents, r.cardCents), date: r.paidDate })),
+    ...standalone.filter((s) => s.cardCents > 0 && inWindow(s.date)).map((s) => ({ sale: s, cents: s.cardCents, date: s.date })),
+  ].sort((a, b) => b.date.localeCompare(a.date));
+  const { first, only } = subsetsOf(items.map((i) => i.cents), tx.remainingCents);
+  let chosen = first && first.map((i) => items[i]);
+  if (!chosen) {
+    // No exact combination: everything taken before the batch day when it fits under the credit (the rest is not GuestFlow's).
+    // The batch day's own payments are the next batch's: claiming them here would keep it from confirming itself.
+    chosen = items.filter((i) => i.date < date);
+    const total = chosen.reduce((sum, i) => sum + i.cents, 0);
+    if (total > tx.remainingCents || !chosen.some((i) => i.receipt)) return [];
+  }
+  const stays = chosen.filter((i) => i.receipt);
+  const outside = chosen.filter((i) => i.sale).map((i) => i.sale);
   const outsideCents = outside.reduce((sum, s) => sum + s.cardCents, 0);
-  const available = tx.remainingCents - outsideCents;
-  const reason = outside.length === 0
-    ? 'Paiements par carte sur place du jour'
-    : `Paiements par carte sur place du jour, dont ${outside.length} vente${outside.length > 1 ? 's' : ''} hors séjour (${euros(outsideCents)})`;
   // Rule 30 (outside-booking-fiche-page) — the payments the credit counts, so that confirming it can record them.
   const payments = outside.flatMap((s) => s.cardPayments || []);
+  // Sales only: confirming records their payments, so those must make the credit.
+  if (stays.length === 0 && payments.reduce((sum, x) => sum + x.cents, 0) !== tx.remainingCents) return [];
+  const days = [...new Set(chosen.map((i) => i.date))].sort().map(shortDay);
+  const when = days.length > 1 ? `${days.slice(0, -1).join(', ')} et ${days[days.length - 1]}` : days[0];
+  const reason = `Paiements par carte sur place du ${when}${outside.length === 0 ? ''
+    : `, dont ${outside.length} vente${outside.length > 1 ? 's' : ''} hors séjour (${euros(outsideCents)})`}`;
   const extra = outside.length === 0 ? {} : { standalone: { count: outside.length, cents: outsideCents, ...(payments.length ? { payments } : {}) } };
-  const paidThatDay = receipts.filter((r) => r.channel === 'direct' && r.paid && r.paidDate === date && r.openCents > 0 && !r.cheque);
-  const total = paidThatDay.reduce((s, r) => s + r.openCents, 0);
-  // The day's outside sales account for the whole credit: nothing for a fiche to claim, confirming records the payments only (rule 31).
-  if (payments.length > 0 && payments.reduce((sum, x) => sum + x.cents, 0) === tx.remainingCents) return [proposal(tx, [], 'probable', 'card-batch', reason, extra)];
-  if (paidThatDay.length === 0 || available <= 0) return [];
-  if (total <= available) {
-    return [proposal(tx, paidThatDay.map((r) => ({ receipt: r, allocCents: r.openCents })), 'probable', 'card-batch', reason, extra)];
-  }
-  const found = smallestSubset(paidThatDay.map((r) => ({ receipt: r, cents: r.openCents })), available, () => 0);
-  return found ? [proposal(tx, found.map((f) => ({ receipt: f.receipt, allocCents: f.cents })), 'probable', 'card-batch', reason, extra)] : [];
+  // Rule 31d — certain only when nothing else makes the credit, and every payment is a stay's, known by card, taken before the batch day.
+  const confidence = only && outside.length === 0 && stays.every((i) => i.date < date && !i.receipt.cardAssumed) ? 'sur' : 'probable';
+  return [proposal(tx, stays.map((i) => ({ receipt: i.receipt, allocCents: i.cents })), confidence, 'card-batch', reason, extra)];
 }
 
 const ONLINE_BATCH_LOOKBACK_DAYS = 4;
@@ -450,7 +471,7 @@ function onlineBatchProposals(tx, date, receipts) {
   if (same.length > 1) return one([...same].sort((a, b) => String(a.linkPaidAt).localeCompare(String(b.linkPaidAt)) || a.order - b.order)[0], 'probable');
   const found = smallestSubset(open.map((r) => ({ receipt: r, cents: r.openCents })), tx.remainingCents, () => 0);
   if (!found) return [];
-  const confidence = hasOnlyOneSubset(open.map((r) => r.openCents), tx.remainingCents) ? 'sur' : 'probable';
+  const confidence = subsetsOf(open.map((r) => r.openCents), tx.remainingCents).only ? 'sur' : 'probable';
   return [proposal(tx, found.map((f) => ({ receipt: f.receipt, allocCents: f.cents })), confidence, 'online-batch', `Paiements en ligne du ${label} : ${found.length} paiements`)];
 }
 

@@ -82,6 +82,10 @@ function createReconciliationModel(db) {
         GROUP BY s.transactionId`).all();
       return new Map(rows.map((r) => [r.id, Number(r.cents)]));
     },
+    /** The sale payments a credit already counts (rule 31): never a candidate of another one. */
+    recordedSalePaymentIds() {
+      return new Set(db.prepare('SELECT salePaymentId AS id FROM bank_reconciliation_sale_payments').all().map((r) => Number(r.id)));
+    },
     removeSalePayments(transactionId) {
       db.prepare('DELETE FROM bank_reconciliation_sale_payments WHERE transactionId = ?').run(String(transactionId));
     },
