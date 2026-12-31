@@ -61,19 +61,19 @@ test('rule 15 — the complement paid on arrival of a finished direct stay match
 });
 
 test('rule 15 — the window: ended 90 days before the credit still counts, 91 does not; starting 365 days after counts, 366 does not', () => {
-  const inside = stay({ reservationNumber: '1', startDate: dayAt(-153), endDate: dayAt(-150) });
+  const inside = stay({ reservationNumber: '1', endOfStayComplementPaid: 0, endOfStayComplementPaidDate: null, startDate: dayAt(-153), endDate: dayAt(-150) });
   const { controller } = setup([bankCredit('edge', 1400, 60), bankCredit('late', 1400, 59)]);
   assert.deepEqual(idsOf(exact(controller, 'edge')), [inside]);
   assert.equal(exact(controller, 'late'), null, 'ended 91 days before the credit');
   reset();
-  const future = stay({ reservationNumber: '2', startDate: dayAt(265), endDate: dayAt(268) });
+  const future = stay({ reservationNumber: '2', endOfStayComplementPaid: 0, endOfStayComplementPaidDate: null, startDate: dayAt(265), endDate: dayAt(268) });
   const ctx = setup([bankCredit('f1', 1400, 100), bankCredit('f2', 1400, 101)]);
   assert.deepEqual(idsOf(exact(ctx.controller, 'f1')), [future], 'starts 365 days after the credit');
   assert.equal(exact(ctx.controller, 'f2'), null, 'starts 366 days after the credit');
 });
 
 test('rule 15 — at most 5 fiches, the stay closest to the credit date first', () => {
-  const ids = [-150, -140, -131, -126, -120, -118, -146].map((end, i) => stay({ reservationNumber: `20260910${i}`, startDate: dayAt(end - 3), endDate: dayAt(end) }));
+  const ids = [-150, -140, -131, -126, -120, -118, -146].map((end, i) => stay({ reservationNumber: `20260910${i}`, endOfStayComplementPaid: 0, endOfStayComplementPaidDate: null, startDate: dayAt(end - 3), endDate: dayAt(end) }));
   const { controller } = setup([bankCredit('c1', 1400, 117)]);
   const group = exact(controller, 'c1');
   assert.equal(group.items.length, 5);

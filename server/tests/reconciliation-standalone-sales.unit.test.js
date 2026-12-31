@@ -7,7 +7,7 @@ const { FAR_YEAR: Y } = require('../../../tests/farYearFixture');
 
 const paid = (id, cents) => ({
   reservationId: id, ledgerKey: 'balance', label: 'Solde', channel: 'direct', platform: 'direct',
-  expectedCents: cents, grossCents: cents, openCents: cents, payoutRecorded: true, paid: true,
+  expectedCents: cents, grossCents: cents, openCents: cents, cardCents: cents, payoutRecorded: true, paid: true,
   expectedDate: `${Y}-11-09`, dueDate: `${Y}-11-09`, paidDate: `${Y}-11-09`, reservation: { id, lastName: 'Dupont', createdAt: `${Y}-01-01` },
 });
 const batch = (cents) => ({
@@ -21,7 +21,7 @@ test('rule 20 — the day\'s outside sales are counted before the fiches, and th
   const out = buildProposals({ transactions: [batch(17000)], receipts: [paid(1, 10000)], standalone: [bath(5000), bath(2000)] }).byTransaction.t1;
   assert.equal(out.proposal.allocations.length, 1);
   assert.equal(out.proposal.allocations[0].amountCents, 10000);
-  assert.equal(out.proposal.reason, 'Paiements par carte sur place du jour, dont 2 ventes hors séjour (70,00 €)');
+  assert.equal(out.proposal.reason, 'Paiements par carte sur place du 09/11, dont 2 ventes hors séjour (70,00 €)');
   assert.deepEqual(out.proposal.standalone, { count: 2, cents: 7000 });
 });
 
@@ -30,8 +30,8 @@ test('rule 20 — a stay that no longer fits beside the outside sales is not pro
   assert.equal(out.proposal, null);
 });
 
-test('rule 20 — outside sales of another day, or paid without a card, change nothing', () => {
-  const out = buildProposals({ transactions: [batch(10000)], receipts: [paid(1, 10000)], standalone: [bath(5000, `${Y}-11-08`), { ...bath(0), cardCents: 0 }] }).byTransaction.t1;
+test('rule 20 — outside sales from before the 4-day window, or paid without a card, change nothing', () => {
+  const out = buildProposals({ transactions: [batch(10000)], receipts: [paid(1, 10000)], standalone: [bath(5000, `${Y}-11-04`), { ...bath(0), cardCents: 0 }] }).byTransaction.t1;
   assert.equal(out.proposal.allocations.length, 1);
-  assert.equal(out.proposal.reason, 'Paiements par carte sur place du jour');
+  assert.equal(out.proposal.reason, 'Paiements par carte sur place du 09/11');
 });

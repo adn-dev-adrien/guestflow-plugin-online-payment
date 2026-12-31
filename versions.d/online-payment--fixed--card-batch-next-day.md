@@ -1,0 +1,2 @@
+- Le versement « Paiements en personne » retrouve les paiements par carte des 4 jours qui le précèdent, compléments sur place d'un séjour de plateforme compris, et se rapproche seul quand une seule combinaison de séjours fait le montant.
+- La facture d'un paiement par carte sur place est jointe au versement du lendemain ou des jours suivants.

@@ -14,13 +14,13 @@
 const crypto = require('crypto');
 const sdk = require('../sdk');
 const { readOrganization } = require('./organization');
+const { addDays } = require('./reconciliation/molliePaymentSplits');
 
 const { withQonto } = sdk.coreModule('qonto').qontoService;
 
-const BATCH_REFERENCE = (date) => {
-  const [y, m, d] = String(date).split('-');
-  return new RegExp(`paiements?-en-personne-${d}-${m}-${y}`, 'i');
-};
+// The on-site card credit's reference carries the day of the credit (rule 31e): the payment's is one of the 4 before it.
+const BATCH_REFERENCE = /paiements?-en-personne-(\d{2})-(\d{2})-(\d{4})/i;
+const BATCH_WITHIN_DAYS = 4;
 const MAX_BATCH_PAGES = 3;
 const UUID_SHAPE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const TRANSACTION_UNKNOWN_MESSAGE = 'Transaction pas encore trouvée chez Qonto : réessayez un peu plus tard.';
@@ -348,22 +348,26 @@ function createQontoInvoiceIssuer({
     }
   }
 
-  // Rule 17 — the day's on-site card credit, read live: it may land after the hourly read of the reconciliation.
+  // Rules 17, 31e — the first on-site card credit after the payment's day, read live: it may land after the hourly read of the reconciliation.
   async function findCardBatch(date) {
-    const pattern = BATCH_REFERENCE(date);
+    const until = addDays(date, BATCH_WITHIN_DAYS);
     return call('invoicing', async (client, accessToken) => {
       const accounts = await client.listBankAccounts({ accessToken });
       const main = accounts.find((a) => a.main) || accounts[0];
       if (!main) return null;
       let page = 1;
+      let found = null;
       while (page && page <= MAX_BATCH_PAGES) {
         // eslint-disable-next-line no-await-in-loop
         const batch = await client.listTransactions({ accessToken, bankAccountId: main.id, settledFrom: `${date}T00:00:00.000Z`, page });
-        const found = batch.transactions.find((t) => pattern.test(String(t.reference || '')));
-        if (found) return { transactionId: found.qontoId || found.id, settledAt: found.settledAt };
+        batch.transactions.forEach((t) => {
+          const m = BATCH_REFERENCE.exec(String(t.reference || ''));
+          const creditDay = m && `${m[3]}-${m[2]}-${m[1]}`;
+          if (creditDay > date && creditDay <= until && (!found || creditDay < found.creditDay)) found = { creditDay, t };
+        });
         page = batch.nextPage;
       }
-      return null;
+      return found && { transactionId: found.t.qontoId || found.t.id, settledAt: found.t.settledAt };
     });
   }
 

@@ -153,31 +153,34 @@ function receiptsOfReservation(row, { buildLedger, parseGroup, links, installmen
   };
   const noteLinkDays = new Set(links.filter((l) => l.status === 'paid' && l.basketJson && carriesComplement(l)).map((l) => day(l.paidAt)));
 
+  // Rule 31b — the only rows of a platform stay paid on site, beside its payout; expected once received.
+  const onSite = ['complement', 'checkoutComplement', 'endOfStayComplement'];
+  const settledOnSite = (s) => (s.parts || []).every((p) => onSite.includes(p.kind));
   if (isPlatform) {
     const balance = ledger.rows.find((r) => r.key === 'balance');
-    if (!balance) return baskets;
-    const paid = isPaid(balance);
+    const paid = balance && isPaid(balance);
     // Rule 8 — a platform that reverses the tax pays it with the transfer: the expected money is the host amount plus it.
     const grossRaw = grossOf(row, taxPaidWithPayout({ mode: platformsModel.getTouristTaxCollection(platform), box: row.platformTouristTaxAmount }));
     const payout = row.platformPayoutAmount != null && row.platformPayoutAmount !== '' && Number(row.platformPayoutAmount) > 0
       ? Number(row.platformPayoutAmount) : null;
-    if (!(grossRaw > 0) && payout == null) return baskets;
-    // Rule 46 — the solde credit of a platform that took an acompte carries the solde only.
-    const acompteNet = platformAcompteNet(row);
-    // Rule 31 of the reconciliation spec — what the platform kept as a penalty never reaches the account.
-    const penalties = Math.max(0, Number(row.platformPenaltyAmount || 0));
-    const soldeGross = acompteNet > 0 ? Math.max(0, grossRaw - Number(row.depositAmount || 0)) : grossRaw;
-    out.push({
-      reservationId: row.id, ledgerKey: 'balance', label: balance.label, channel: `platform:${platform}`, platform,
-      expectedCents: payout != null ? cents(Math.max(0, payout - acompteNet - penalties)) : cents(soldeGross),
-      grossCents: cents(soldeGross),
-      payoutRecorded: payout != null,
-      expectedDate: paid ? day(row.balancePaidDate) : day(row.balanceDueDate),
-      dueDate: day(row.balanceDueDate),
-      paid, paidDate: paid ? day(row.balancePaidDate) : null,
-      reservation: brief,
-    });
-    return [...out, ...stayChequeReceipts(settlements, brief, platform), ...baskets];
+    if (balance && (grossRaw > 0 || payout != null)) {
+      // Rule 46 — the solde credit of a platform that took an acompte carries the solde only.
+      const acompteNet = platformAcompteNet(row);
+      // Rule 31 of the reconciliation spec — what the platform kept as a penalty never reaches the account.
+      const penalties = Math.max(0, Number(row.platformPenaltyAmount || 0));
+      const soldeGross = acompteNet > 0 ? Math.max(0, grossRaw - Number(row.depositAmount || 0)) : grossRaw;
+      out.push({
+        reservationId: row.id, ledgerKey: 'balance', label: balance.label, channel: `platform:${platform}`, platform,
+        expectedCents: payout != null ? cents(Math.max(0, payout - acompteNet - penalties)) : cents(soldeGross),
+        grossCents: cents(soldeGross),
+        payoutRecorded: payout != null,
+        expectedDate: paid ? day(row.balancePaidDate) : day(row.balanceDueDate),
+        dueDate: day(row.balanceDueDate),
+        paid, paidDate: paid ? day(row.balancePaidDate) : null,
+        reservation: brief,
+      });
+    }
+    out.push(...stayChequeReceipts(settlements.filter((s) => !settledOnSite(s)), brief, platform));
   }
 
   // specs/payments/mixed-method-payments.md rule 28 — a payment split over several methods is expected settlement by
@@ -186,17 +189,17 @@ function receiptsOfReservation(row, { buildLedger, parseGroup, links, installmen
   const splitInstallments = new Set(settlements.filter((s) => s.targetKind === 'installment').map((s) => String(s.targetKey)));
   const splitGroup = settlements.some((s) => s.targetKind === 'arrivalGroup');
   const group = parseGroup(row.arrivalPaymentGroup);
-  if (group && !group.cash && !splitGroup) {
+  if (group && !group.cash && !splitGroup && (!isPlatform || group.buckets.every((b) => onSite.includes(b)))) {
     out.push({
       reservationId: row.id, ledgerKey: 'group', label: 'Paiement unique', channel: 'direct', platform,
       expectedCents: cents(group.total), grossCents: cents(group.total), payoutRecorded: true,
-      expectedDate: group.at, dueDate: group.at, paid: true, paidDate: group.at, reservation: brief,
+      expectedDate: group.at, dueDate: group.at, paid: true, paidDate: group.at, cardCents: cents(group.total), reservation: brief,
     });
   }
   // An installment of a plan is a receipt of its own — the plan replaced the acompte and the solde rows.
   // What the plan no longer owes (the stay is covered) expects nothing; paid in espèces never reaches the bank.
   const owed = !(Number(row.installmentsTarget || 0) > 0 && Number(row.installmentsPaidAmount || 0) >= Number(row.installmentsTarget));
-  installments.forEach((i) => {
+  (isPlatform ? [] : installments).forEach((i) => {
     const paid = Number(i.paid) === 1;
     if (!paid && !owed) return;
     if (paid && ['cash', 'internal'].includes(String(i.paidMethod))) return;
@@ -217,12 +220,14 @@ function receiptsOfReservation(row, { buildLedger, parseGroup, links, installmen
       dueDate: day(i.dueDate), paid, paidDate: paid ? day(i.paidDate) : null,
       linkPaidAt: paidLink ? day(paidLink.paidAt) : null,
       ...(paidLink ? qontoLinkFields(paidLink) : {}),
+      // Rule 31a — `cardCents`: the on-site card money a receipt holds, what a daily card batch may carry.
+      ...(!paidLink && i.paidMethod === 'card' && paid ? { cardCents: Number(i.amountCents) } : {}),
       reservation: brief,
     });
   });
   ledger.rows.forEach((r) => {
     const meta = DIRECT_ROWS[r.key];
-    if (!meta) return;
+    if (!meta || (isPlatform && !(onSite.includes(r.key) && isPaid(r)))) return;
     if (r.state === 'na' || r.state === 'none' || r.state === 'paid-group') return;
     if (flag(row[meta.cash])) return;
     if (splitKinds.has(r.key === 'checkoutComplement' ? 'complement' : r.key) && isPaid(r)) return;
@@ -248,10 +253,11 @@ function receiptsOfReservation(row, { buildLedger, parseGroup, links, installmen
       dueDate: due, paid, paidDate: paid ? day(row[meta.paidDate]) : null,
       linkPaidAt: paidLink ? day(paidLink.paidAt) : null,
       ...(paidLink ? qontoLinkFields(paidLink) : {}),
+      ...(paid && !link ? { cardCents: cents(r.amount) } : {}),
       reservation: brief,
     });
   });
-  settlements.forEach((s) => {
+  settlements.filter((s) => !isPlatform || settledOnSite(s)).forEach((s) => {
     const figures = settlementFigures ? settlementFigures(s) : { bankCents: 0, byMethod: {} };
     let bankCents = figures.bankCents;
     // Rule 1 (second half) — the CB line of a split payment is Mollie's; its cheque and transfer lines stay one receipt.
@@ -275,6 +281,7 @@ function receiptsOfReservation(row, { buildLedger, parseGroup, links, installmen
       expectedCents: bankCents, grossCents: bankCents, payoutRecorded: true,
       expectedDate: day(s.paidDate), dueDate: day(s.paidDate), paid: true, paidDate: day(s.paidDate),
       linkPaidAt: null,
+      ...(!cardSplit && figures.byMethod.card > 0 ? { cardCents: figures.byMethod.card } : {}),
       reservation: brief,
     });
   });

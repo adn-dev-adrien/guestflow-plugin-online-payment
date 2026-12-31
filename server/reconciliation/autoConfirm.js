@@ -2,7 +2,7 @@
  * Automatic confirmation of certain matches (specs/accounting/reconciliation-assisted-matching.md rules 20–21).
  *
  * After each read of the account the server confirms by itself the proposals that leave no room for doubt:
- * « sûr », one credit onto one receipt (or, for a « Paiements en ligne » credit, onto the only combination
+ * « sûr », one credit onto one receipt (or, for a « Paiements en ligne » or a card batch credit, onto the only combination
  * of payments that makes it), each receipt's bank amount known and covered to the cent, the credit entirely
  * consumed. The write is the paid flag and the date, never a payout or an
  * amount (the writer's `auto` mode); each line is stored with `auto = 1` and no user, and « Défaire »
@@ -13,7 +13,7 @@
 
 const { day } = require('./dates');
 
-/** A grouped « Paiements en ligne » credit confirms alone only when no other credit's proposal carries one of its payments. */
+/** A batch credit (grouped « Paiements en ligne », card batch) confirms alone only when no other credit's proposal carries one of its payments. */
 function contested(data, p) {
   const keys = new Set(p.allocations.map((a) => `${a.reservationId}|${a.ledgerKey}`));
   return Object.values(data.byTransaction).some((slot) => [slot.proposal, ...(slot.alternatives || [])]
@@ -32,7 +32,9 @@ function eligible(data) {
     if (!p || seen.has(p.id)) return;
     seen.add(p.id);
     if (p.confidence !== 'sur' || p.source === 'cheque-number' || p.parts || p.needsShares || p.allocations.length === 0) return;
-    if (p.allocations.length > 1 && (p.source !== 'online-batch' || contested(data, p))) return;
+    // Rule 31d — a card batch that counts a sale outside a stay stays one click.
+    if (p.source === 'card-batch' && (p.standalone || contested(data, p))) return;
+    if (p.allocations.length > 1 && p.source !== 'card-batch' && (p.source !== 'online-batch' || contested(data, p))) return;
     const tx = data.txById.get(p.transactionId);
     if (!tx) return;
     const certain = p.allocations.every((alloc) => {

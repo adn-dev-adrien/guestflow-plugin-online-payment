@@ -79,7 +79,7 @@ test('rule 1 — amount and date tokens of the same search filter the rows', () 
 });
 
 test('rule 4 — at most 20 fiches a page, most recent stay first, « Afficher plus » beyond', () => {
-  Array.from({ length: 23 }, (_, i) => vallon({ reservationNumber: `2026091${String(i).padStart(2, '0')}`, endDate: dayAt(-150 + i), startDate: dayAt(-153 + i) }));
+  Array.from({ length: 23 }, (_, i) => vallon({ reservationNumber: `2026091${String(i).padStart(2, '0')}`, endOfStayComplementPaid: 0, endOfStayComplementPaidDate: null, endDate: dayAt(-150 + i), startDate: dayAt(-153 + i) }));
   const { controller } = setup([mollie('m1', 1120, 100)]);
   const first = controller.candidates({ transactionId: 'm1', q: 'rossi' }).body.otherFiches;
   assert.equal(first.total, 23);

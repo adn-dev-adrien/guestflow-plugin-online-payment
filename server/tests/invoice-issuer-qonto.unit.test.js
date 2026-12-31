@@ -127,7 +127,7 @@ test('rule 14 — every HT line set rounds back to the TTC total, per line', () 
   assert.equal(folded.reduce((s, l) => s + Math.round(l.amountCents * 1.2), 0), 9500);
 });
 
-test('rule 17 — the day\'s card batch is found by its reference', async () => {
+test('rules 17, 31e — the card batch of the day after the payment is found by its reference', async () => {
   const { fetchImpl } = stubFetch([
     ['/v2/bank_accounts', 200, { bank_accounts: [{ id: 'ba', main: true }] }],
     ['/v2/transactions', 200, { transactions: [
@@ -135,7 +135,7 @@ test('rule 17 — the day\'s card batch is found by its reference', async () => 
       { transaction_id: 'tx-day', reference: `Paiements-En-Personne-09-11-${Y}`, amount_cents: 2, settled_at: `${Y}-11-09T18:00:00Z` },
     ], meta: {} }],
   ]);
-  const out = await issuerOn(clientOf(fetchImpl)).findCardBatch(`${Y}-11-09`);
+  const out = await issuerOn(clientOf(fetchImpl)).findCardBatch(`${Y}-11-08`);
   assert.deepEqual(out, { transactionId: 'tx-day', settledAt: `${Y}-11-09T18:00:00Z` });
 });
 
