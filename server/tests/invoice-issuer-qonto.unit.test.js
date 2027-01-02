@@ -127,7 +127,7 @@ test('rule 14 — every HT line set rounds back to the TTC total, per line', () 
   assert.equal(folded.reduce((s, l) => s + Math.round(l.amountCents * 1.2), 0), 9500);
 });
 
-test('rules 17, 31e — the card batch of the day after the payment is found by its reference', async () => {
+test('rule 17, and qonto-bank-reconciliation.md rule 31e — the card batch of the day after the payment is found by its reference', async () => {
   const { fetchImpl } = stubFetch([
     ['/v2/bank_accounts', 200, { bank_accounts: [{ id: 'ba', main: true }] }],
     ['/v2/transactions', 200, { transactions: [
